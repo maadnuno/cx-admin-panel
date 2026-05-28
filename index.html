@@ -1,0 +1,854 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Team Skill Matrix</title>
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #f8fafc; color: #1e293b; font-size: 13px; }
+
+  /* ── LOADING SCREEN ─────────────────────────────────────────────────────── */
+  #loading-screen {
+    position: fixed; inset: 0; background: #f8fafc;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 14px; z-index: 1000;
+  }
+  #loading-screen.hidden { display: none; }
+  .spinner { width: 36px; height: 36px; border: 3px solid #e2e8f0; border-top-color: #0f172a; border-radius: 50%; animation: spin 0.75s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .loading-msg { font-size: 13px; color: #64748b; }
+
+  /* ── MAIN LAYOUT ────────────────────────────────────────────────────────── */
+  #main { display: none; padding: 16px; }
+  #main.visible { display: block; }
+
+  h1 { font-size: 17px; font-weight: 700; color: #0f172a; margin-bottom: 2px; }
+  .subtitle { color: #64748b; font-size: 11px; margin-bottom: 12px; }
+
+  /* ── GH STATUS BAR ──────────────────────────────────────────────────────── */
+  .gh-bar {
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    background: white; border: 1px solid #e2e8f0; border-radius: 8px;
+    padding: 7px 12px; margin-bottom: 12px; font-size: 11px;
+  }
+  .gh-dot { width: 7px; height: 7px; border-radius: 50%; background: #16a34a; flex-shrink: 0; }
+  .gh-dot.err { background: #dc2626; }
+  .gh-info { color: #475569; flex: 1; }
+  .gh-time { color: #94a3b8; }
+
+  /* ── BUTTONS ────────────────────────────────────────────────────────────── */
+  button { padding: 6px 13px; border-radius: 6px; border: 1px solid #e2e8f0; cursor: pointer; font-size: 12px; font-weight: 500; transition: all 0.12s; font-family: inherit; }
+  .btn-primary  { background: #0f172a; color: white; border-color: #0f172a; }
+  .btn-primary:hover  { background: #1e293b; }
+  .btn-success  { background: #15803d; color: white; border-color: #15803d; }
+  .btn-success:hover  { background: #166534; }
+  .btn-secondary { background: white; color: #475569; }
+  .btn-secondary:hover { background: #f1f5f9; }
+  .btn-danger { background: #fef2f2; color: #dc2626; border-color: #fecaca; }
+  .btn-danger:hover { background: #fee2e2; }
+  .btn-sm  { padding: 3px 9px; font-size: 11px; }
+  .btn-ghost { background: none; border: none; cursor: pointer; padding: 1px 5px; color: #94a3b8; font-size: 15px; line-height: 1; }
+  .btn-ghost:hover { color: #dc2626; }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+  .controls { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+  .edit-hint { font-size: 11px; color: #64748b; background: #fffbeb; padding: 5px 10px; border-radius: 6px; border: 1px solid #fde68a; }
+
+  /* ── TOAST ──────────────────────────────────────────────────────────────── */
+  #toast {
+    position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
+    background: #0f172a; color: white; padding: 9px 18px; border-radius: 8px;
+    font-size: 12px; font-weight: 500; opacity: 0; transition: opacity 0.25s;
+    z-index: 2000; white-space: nowrap;
+  }
+  #toast.show { opacity: 1; }
+  #toast.error { background: #dc2626; }
+
+  /* ── SUMMARY CARDS ──────────────────────────────────────────────────────── */
+  .summary { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+  .card { background: white; border: 1px solid #e2e8f0; border-radius: 9px; padding: 12px 16px; min-width: 115px; }
+  .card-label { font-size: 10px; color: #64748b; margin-bottom: 3px; line-height: 1.3; }
+  .card-value { font-size: 24px; font-weight: 800; line-height: 1; }
+  .c-green  { color: #16a34a; }
+  .c-yellow { color: #a16207; }
+  .c-red    { color: #dc2626; }
+  .c-gray   { color: #64748b; }
+
+  /* ── ROLES PANEL ────────────────────────────────────────────────────────── */
+  .roles-panel { background: white; border: 1px solid #e2e8f0; border-radius: 9px; padding: 14px 16px; margin-bottom: 12px; display: none; }
+  .roles-panel.open { display: block; }
+  .roles-panel-title { font-size: 12px; font-weight: 700; margin-bottom: 10px; color: #0f172a; }
+  .rp-row { display: flex; align-items: center; gap: 8px; padding: 7px 10px; background: #f8fafc; border-radius: 7px; margin-bottom: 5px; }
+  .rp-badges { display: flex; gap: 5px; }
+  .rp-name { flex: 1; font-size: 12px; color: #1e293b; }
+
+  /* ── TABLE ──────────────────────────────────────────────────────────────── */
+  .table-wrap { overflow-x: auto; border-radius: 9px; border: 1px solid #e2e8f0; box-shadow: 0 1px 3px rgba(0,0,0,0.07); background: white; margin-bottom: 14px; }
+  table { border-collapse: collapse; white-space: nowrap; }
+
+  thead th {
+    background: #f8fafc; color: #475569; font-weight: 600;
+    padding: 8px 10px; border-bottom: 2px solid #e2e8f0; text-align: center; font-size: 11px;
+  }
+  thead th.sys-col { text-align: left; background: #f1f5f9; min-width: 195px; max-width: 195px; position: sticky; left: 0; z-index: 20; }
+  thead th.mem-col { min-width: 74px; max-width: 74px; }
+  thead th.cov-col { min-width: 160px; text-align: left; padding-left: 14px; }
+
+  tbody td { padding: 6px 8px; border-bottom: 1px solid #f1f5f9; text-align: center; vertical-align: middle; }
+  tbody td.sys-name {
+    text-align: left; font-weight: 500; color: #0f172a; font-size: 12px;
+    background: white; border-right: 1px solid #e2e8f0;
+    position: sticky; left: 0; z-index: 5;
+    min-width: 195px; max-width: 195px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    padding-right: 28px;
+  }
+  tbody td.cov-td { text-align: left; padding-left: 14px; }
+  tbody tr:last-child td { border-bottom: none; }
+  tbody tr:hover td { background: #fafafa; }
+  tbody tr:hover td.sys-name { background: #fafafa; }
+
+  /* ── CELL ───────────────────────────────────────────────────────────────── */
+  .cell-inner { display: flex; flex-direction: column; gap: 2px; align-items: center; min-height: 22px; justify-content: center; border-radius: 5px; padding: 2px 4px; }
+  .cell-inner.editable { cursor: pointer; transition: background 0.1s; }
+  .cell-inner.editable:hover { background: #e2e8f0; }
+  .role-tag { display: inline-flex; align-items: center; justify-content: center; padding: 1px 6px; border-radius: 4px; font-size: 10px; font-weight: 700; line-height: 1.5; white-space: nowrap; }
+  .cell-dash { color: #d1d5db; font-size: 14px; }
+
+  /* ── COVERAGE ───────────────────────────────────────────────────────────── */
+  .cov-list { display: flex; flex-direction: column; gap: 3px; }
+  .cov-row  { display: flex; align-items: center; gap: 5px; font-size: 10px; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+  .dot-green  { background: #16a34a; }
+  .dot-yellow { background: #ca8a04; }
+  .dot-red    { background: #dc2626; }
+  .cov-label  { color: #64748b; }
+
+  /* ── MEMBER HEADER ──────────────────────────────────────────────────────── */
+  .mem-hd { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+  .mem-hd-name { max-width: 66px; overflow: hidden; text-overflow: ellipsis; font-size: 11px; display: block; }
+
+  /* ── POPUP ──────────────────────────────────────────────────────────────── */
+  .popup-overlay { display: none; position: fixed; inset: 0; z-index: 200; }
+  .popup-overlay.open { display: block; }
+  .popup {
+    position: absolute; background: white; border: 1px solid #e2e8f0;
+    border-radius: 11px; box-shadow: 0 8px 28px rgba(0,0,0,0.13);
+    padding: 14px; min-width: 200px; z-index: 210;
+  }
+  .popup-title { font-size: 11px; font-weight: 600; color: #64748b; margin-bottom: 10px; border-bottom: 1px solid #f1f5f9; padding-bottom: 8px; }
+  .popup-section-label { font-size: 10px; font-weight: 700; color: #94a3b8; text-transform: uppercase; letter-spacing: .04em; margin: 8px 0 4px; }
+  .rtoggle { display: flex; align-items: center; gap: 8px; cursor: pointer; padding: 5px 7px; border-radius: 6px; user-select: none; transition: background 0.1s; }
+  .rtoggle:hover { background: #f8fafc; }
+  .rtoggle-badge { padding: 1px 7px; border-radius: 4px; font-size: 11px; font-weight: 700; min-width: 44px; text-align: center; }
+  .rtoggle-lbl { font-size: 12px; color: #475569; flex: 1; }
+  .rtoggle-chk { width: 16px; height: 16px; border: 2px solid #cbd5e1; border-radius: 4px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; font-size: 10px; color: transparent; }
+  .rtoggle.checked .rtoggle-chk { background: #0f172a; border-color: #0f172a; color: white; }
+
+  /* ── MODALS ─────────────────────────────────────────────────────────────── */
+  .modal-overlay { display: none; position: fixed; inset: 0; background: rgba(15,23,42,0.42); z-index: 300; align-items: center; justify-content: center; }
+  .modal-overlay.open { display: flex; }
+  .modal { background: white; border-radius: 13px; padding: 24px; min-width: 360px; max-width: 480px; width: 90vw; box-shadow: 0 20px 50px rgba(0,0,0,0.15); }
+  .modal h3 { font-size: 15px; font-weight: 700; margin-bottom: 6px; }
+  .modal .modal-desc { font-size: 12px; color: #64748b; margin-bottom: 16px; line-height: 1.5; }
+  .modal-label { font-size: 11px; font-weight: 600; color: #64748b; display: block; margin-bottom: 4px; }
+  .modal input, .modal select { width: 100%; padding: 8px 11px; border: 1px solid #e2e8f0; border-radius: 7px; font-size: 13px; margin-bottom: 10px; outline: none; font-family: inherit; }
+  .modal input:focus { border-color: #0f172a; }
+  .modal-row { display: flex; gap: 8px; }
+  .modal-row input { flex: 1; }
+  .modal-row input.short { max-width: 100px; flex: none; }
+  .modal-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 10px; }
+  .pw-wrap { position: relative; margin-bottom: 10px; }
+  .pw-wrap input { margin-bottom: 0; padding-right: 60px; }
+  .pw-toggle { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); background: none; border: none; cursor: pointer; color: #64748b; font-size: 11px; padding: 2px 4px; }
+  .info-box { background: #f0f9ff; border: 1px solid #bae6fd; border-radius: 7px; padding: 10px 12px; font-size: 11px; color: #0369a1; margin-bottom: 12px; line-height: 1.6; }
+  .info-box a { color: #0369a1; }
+
+  /* ── LEGEND ─────────────────────────────────────────────────────────────── */
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; }
+  .legend-item { display: flex; align-items: center; gap: 6px; font-size: 11px; color: #64748b; }
+
+  /* ── ERROR SCREEN ───────────────────────────────────────────────────────── */
+  #error-screen { display: none; padding: 40px 20px; text-align: center; }
+  #error-screen.visible { display: block; }
+  .error-icon { font-size: 40px; margin-bottom: 12px; }
+  .error-title { font-size: 16px; font-weight: 700; margin-bottom: 8px; color: #0f172a; }
+  .error-msg { font-size: 13px; color: #64748b; margin-bottom: 20px; line-height: 1.6; max-width: 420px; margin-left: auto; margin-right: auto; }
+</style>
+</head>
+<body>
+
+<!-- Loading Screen -->
+<div id="loading-screen">
+  <div class="spinner"></div>
+  <div class="loading-msg" id="loading-msg">Lade Daten von GitHub…</div>
+</div>
+
+<!-- Error Screen -->
+<div id="error-screen">
+  <div class="error-icon">⚠️</div>
+  <div class="error-title" id="err-title">Verbindungsfehler</div>
+  <div class="error-msg" id="err-msg"></div>
+  <button class="btn-primary" onclick="showSettings()">Einstellungen öffnen</button>
+  &nbsp;
+  <button class="btn-secondary" onclick="init()">Nochmal versuchen</button>
+</div>
+
+<!-- Main App -->
+<div id="main">
+  <div style="padding:16px 16px 0">
+    <h1>Team Skill Matrix</h1>
+    <p class="subtitle">Systemverantwortung und Know-how-Träger — im Bearbeiten-Modus auf eine Zelle klicken</p>
+  </div>
+
+  <!-- GitHub Status Bar -->
+  <div style="padding:0 16px">
+    <div class="gh-bar">
+      <span class="gh-dot" id="gh-dot"></span>
+      <span class="gh-info" id="gh-info">Verbunden</span>
+      <span class="gh-time" id="gh-time"></span>
+      <button class="btn-secondary btn-sm" onclick="reloadFromGitHub()">🔄 Neu laden</button>
+      <button class="btn-secondary btn-sm" onclick="showSettings()">⚙ Einstellungen</button>
+    </div>
+  </div>
+
+  <div style="padding:0 16px 16px">
+    <div class="summary" id="summary"></div>
+
+    <div class="controls" id="view-controls">
+      <button class="btn-primary" onclick="enterEdit()">✏️ Bearbeiten</button>
+      <button class="btn-secondary btn-sm" onclick="toggleRolesPanel()">⚙ Rollen verwalten</button>
+    </div>
+    <div class="controls" id="edit-controls" style="display:none">
+      <button class="btn-success" id="save-btn" onclick="saveMatrix()">💾 Speichern &amp; auf GitHub sichern</button>
+      <button class="btn-secondary" onclick="cancelEdit()">Abbrechen</button>
+      <button class="btn-secondary btn-sm" onclick="showModal('modal-member')">+ Mitglied</button>
+      <button class="btn-secondary btn-sm" onclick="showModal('modal-system')">+ System</button>
+      <button class="btn-secondary btn-sm" onclick="toggleRolesPanel()">⚙ Rollen</button>
+      <span class="edit-hint">💡 Zelle anklicken → Rollen zuweisen</span>
+    </div>
+
+    <div class="roles-panel" id="roles-panel">
+      <div class="roles-panel-title">Definierte Rollenpaare</div>
+      <div id="rp-list"></div>
+      <button class="btn-secondary btn-sm" onclick="showModal('modal-role')" style="margin-top:8px">+ Neues Rollenpaar</button>
+    </div>
+
+    <div class="table-wrap">
+      <table id="matrix-table"></table>
+    </div>
+
+    <div class="legend" id="legend"></div>
+  </div>
+</div>
+
+<!-- Toast -->
+<div id="toast"></div>
+
+<!-- Popup: Zellen-Editor -->
+<div class="popup-overlay" id="popup-overlay" onclick="closePopup(event)">
+  <div class="popup" id="popup" onclick="event.stopPropagation()">
+    <div class="popup-title" id="popup-title"></div>
+    <div id="popup-body"></div>
+  </div>
+</div>
+
+<!-- Modal: GitHub Setup / Einstellungen -->
+<div class="modal-overlay open" id="modal-setup">
+  <div class="modal">
+    <h3>GitHub Verbindung einrichten</h3>
+    <p class="modal-desc">Die Matrix-Daten werden in einem GitHub Repository gespeichert.<br>Alle Änderungen landen als Commit in deinem Repo.</p>
+    <div class="info-box">
+      🔑 Du brauchst einen <strong>Personal Access Token</strong> mit <code>repo</code>-Berechtigung.<br>
+      Dieser wird nur in deinem Browser gespeichert und verlässt dieses Gerät nicht.
+    </div>
+    <label class="modal-label">GitHub Benutzername</label>
+    <input id="cfg-owner" placeholder="z.B. florian-mueller" />
+    <label class="modal-label">Repository-Name</label>
+    <input id="cfg-repo" placeholder="z.B. team-skill-matrix" />
+    <label class="modal-label">Personal Access Token</label>
+    <div class="pw-wrap">
+      <input id="cfg-token" type="password" placeholder="ghp_xxxxxxxxxxxxxxxxxxxx" />
+      <button class="pw-toggle" onclick="togglePw('cfg-token',this)">Anzeigen</button>
+    </div>
+    <div class="modal-actions">
+      <button class="btn-primary" onclick="connect()">Verbinden &amp; Laden</button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal: Mitglied -->
+<div class="modal-overlay" id="modal-member">
+  <div class="modal">
+    <h3>Teammitglied hinzufügen</h3>
+    <input id="inp-member" placeholder="Vorname" />
+    <div class="modal-actions">
+      <button class="btn-secondary" onclick="closeModals()">Abbrechen</button>
+      <button class="btn-primary" onclick="addMember()">Hinzufügen</button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal: System -->
+<div class="modal-overlay" id="modal-system">
+  <div class="modal">
+    <h3>System / Thema hinzufügen</h3>
+    <input id="inp-system" placeholder="z.B. SAP BW, GitHub Actions …" />
+    <div class="modal-actions">
+      <button class="btn-secondary" onclick="closeModals()">Abbrechen</button>
+      <button class="btn-primary" onclick="addSystem()">Hinzufügen</button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal: Rollenpaar -->
+<div class="modal-overlay" id="modal-role">
+  <div class="modal">
+    <h3>Neues Rollenpaar definieren</h3>
+    <label class="modal-label">Hauptrolle</label>
+    <div class="modal-row">
+      <input class="short" id="rp-main-abbr" placeholder="Kürzel (z.B. TO)" />
+      <input id="rp-main-label" placeholder="Bezeichnung (z.B. Technical Owner)" />
+    </div>
+    <label class="modal-label">Vertretungsrolle</label>
+    <div class="modal-row">
+      <input class="short" id="rp-dep-abbr" placeholder="Kürzel (z.B. TO-V)" />
+      <input id="rp-dep-label" placeholder="Bezeichnung (z.B. TO Vertreter)" />
+    </div>
+    <label class="modal-label">Farbe</label>
+    <select id="rp-color">
+      <option value="blue">Blau</option>
+      <option value="purple">Lila</option>
+      <option value="orange">Orange</option>
+      <option value="teal">Türkis</option>
+      <option value="pink">Pink</option>
+    </select>
+    <div class="modal-actions">
+      <button class="btn-secondary" onclick="closeModals()">Abbrechen</button>
+      <button class="btn-primary" onclick="addRolePair()">Hinzufügen</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ── PALETTES ──────────────────────────────────────────────────────────────────
+const PAL = {
+  green:  { m:{bg:"#16a34a",fg:"#fff"}, d:{bg:"#bbf7d0",fg:"#166534"} },
+  blue:   { m:{bg:"#2563eb",fg:"#fff"}, d:{bg:"#bfdbfe",fg:"#1d4ed8"} },
+  purple: { m:{bg:"#7c3aed",fg:"#fff"}, d:{bg:"#ddd6fe",fg:"#6d28d9"} },
+  orange: { m:{bg:"#ea580c",fg:"#fff"}, d:{bg:"#fed7aa",fg:"#c2410c"} },
+  teal:   { m:{bg:"#0d9488",fg:"#fff"}, d:{bg:"#99f6e4",fg:"#0f766e"} },
+  pink:   { m:{bg:"#db2777",fg:"#fff"}, d:{bg:"#fbcfe8",fg:"#be185d"} },
+};
+const p = name => PAL[name] || PAL.green;
+
+// ── GITHUB STATE ──────────────────────────────────────────────────────────────
+let GH = { owner:"", repo:"", token:"" };
+let currentSha = "";
+let lastLoaded = null;
+
+function loadGHSettings() {
+  GH.owner = localStorage.getItem("sm_owner") || "";
+  GH.repo  = localStorage.getItem("sm_repo")  || "";
+  GH.token = localStorage.getItem("sm_token") || "";
+  return !!(GH.owner && GH.repo && GH.token);
+}
+function saveGHSettings() {
+  localStorage.setItem("sm_owner", GH.owner);
+  localStorage.setItem("sm_repo",  GH.repo);
+  localStorage.setItem("sm_token", GH.token);
+}
+
+// ── GITHUB API ────────────────────────────────────────────────────────────────
+async function ghFetch(path, options = {}) {
+  const url = `https://api.github.com/repos/${GH.owner}/${GH.repo}/${path}`;
+  const res = await fetch(url, {
+    ...options,
+    headers: {
+      "Authorization": `token ${GH.token}`,
+      "Accept": "application/vnd.github.v3+json",
+      "Content-Type": "application/json",
+      ...(options.headers || {})
+    }
+  });
+  return res;
+}
+
+function b64decode(str) {
+  const binStr = atob(str.replace(/\n/g, ""));
+  const bytes = Uint8Array.from(binStr, c => c.charCodeAt(0));
+  return new TextDecoder().decode(bytes);
+}
+function b64encode(str) {
+  const bytes = new TextEncoder().encode(str);
+  const binStr = Array.from(bytes, b => String.fromCharCode(b)).join("");
+  return btoa(binStr);
+}
+
+async function loadFromGitHub() {
+  const res = await ghFetch("contents/data.json");
+  if (res.status === 404) return null; // file doesn't exist yet
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.message || `GitHub Fehler: HTTP ${res.status}`);
+  }
+  const json = await res.json();
+  currentSha = json.sha;
+  return JSON.parse(b64decode(json.content));
+}
+
+async function pushToGitHub(data) {
+  const content = b64encode(JSON.stringify(data, null, 2));
+  const now = new Date().toLocaleString("de-DE", { day:"2-digit", month:"2-digit", year:"numeric", hour:"2-digit", minute:"2-digit" });
+  const body = JSON.stringify({
+    message: `Skill Matrix Update ${now}`,
+    content,
+    ...(currentSha ? { sha: currentSha } : {})
+  });
+  const res = await ghFetch("contents/data.json", { method: "PUT", body });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    if (res.status === 409) throw new Error("CONFLICT");
+    throw new Error(err.message || `GitHub Fehler: HTTP ${res.status}`);
+  }
+  const result = await res.json();
+  currentSha = result.content.sha;
+}
+
+// ── APP DATA ──────────────────────────────────────────────────────────────────
+let data = {
+  systems: [
+    "SAP Marketing Cloud","SAP CRM System","Customer Data Cloud",
+    "Frontend / Webshop","SAP Commerce Cloud",
+    "MS Dynamics Platform","MS Dynamics Sales",
+    "MS Dynamics Marketing","MS Dynamics Customer Service",
+    "Marmind","Qualtrics",
+    "Website MB.COM","Website Biomedicine","Website Bioindustry",
+    "Cloudflare","Azure","INWX","Prerender.io","Freshchat"
+  ],
+  members: ["Birgit","Rudi","Peter","Yashar","Ismail","Florian","Esteban","Mike","Maik","Eqbal","Nadine","Djamila"],
+  rolePairs: [
+    { mainAbbr:"SO", mainLabel:"Service Owner", depAbbr:"SO-V", depLabel:"SO Vertreter", palette:"green" }
+  ],
+  assignments: {}
+};
+
+function ensureAssignments() {
+  for (const sys of data.systems) {
+    if (!data.assignments[sys]) data.assignments[sys] = {};
+    for (const m of data.members)
+      if (!data.assignments[sys][m]) data.assignments[sys][m] = [];
+  }
+}
+
+let isEditing = false;
+let snapshot  = null;
+let currentSi = -1, currentMi = -1;
+
+// ── INIT ──────────────────────────────────────────────────────────────────────
+async function init() {
+  showScreen("loading");
+  setLoadingMsg("Verbinde mit GitHub…");
+
+  if (!loadGHSettings()) {
+    showScreen("setup");
+    return;
+  }
+
+  try {
+    setLoadingMsg("Lade Daten von GitHub…");
+    const loaded = await loadFromGitHub();
+
+    if (loaded === null) {
+      // data.json doesn't exist — first time setup, push defaults
+      setLoadingMsg("Erste Nutzung: Erstelle data.json…");
+      ensureAssignments();
+      await pushToGitHub(data);
+      toast("✓ data.json wurde in deinem Repository erstellt");
+    } else {
+      data = loaded;
+      ensureAssignments();
+    }
+
+    lastLoaded = new Date();
+    updateGHBar();
+    showScreen("main");
+    render();
+  } catch (err) {
+    showError("Verbindung fehlgeschlagen", err.message + "\n\nBitte prüfe Benutzername, Repository-Name und Token in den Einstellungen.");
+  }
+}
+
+async function connect() {
+  GH.owner = document.getElementById("cfg-owner").value.trim();
+  GH.repo  = document.getElementById("cfg-repo").value.trim();
+  GH.token = document.getElementById("cfg-token").value.trim();
+  if (!GH.owner || !GH.repo || !GH.token) { toast("Bitte alle Felder ausfüllen", true); return; }
+  saveGHSettings();
+  document.getElementById("modal-setup").classList.remove("open");
+  await init();
+}
+
+async function reloadFromGitHub() {
+  try {
+    showScreen("loading");
+    setLoadingMsg("Lade aktuelle Daten…");
+    const loaded = await loadFromGitHub();
+    if (loaded) { data = loaded; ensureAssignments(); }
+    lastLoaded = new Date();
+    updateGHBar();
+    showScreen("main");
+    render();
+    toast("✓ Daten erfolgreich neu geladen");
+  } catch(err) {
+    showScreen("main");
+    toast("Fehler beim Laden: " + err.message, true);
+  }
+}
+
+// ── SCREEN HELPERS ────────────────────────────────────────────────────────────
+function showScreen(name) {
+  document.getElementById("loading-screen").classList.toggle("hidden", name !== "loading");
+  document.getElementById("error-screen").classList.toggle("visible", name === "error");
+  document.getElementById("main").classList.toggle("visible", name === "main");
+  if (name === "setup") document.getElementById("modal-setup").classList.add("open");
+}
+
+function showError(title, msg) {
+  document.getElementById("err-title").textContent = title;
+  document.getElementById("err-msg").textContent = msg;
+  showScreen("error");
+}
+
+function setLoadingMsg(msg) {
+  document.getElementById("loading-msg").textContent = msg;
+}
+
+function updateGHBar() {
+  document.getElementById("gh-dot").className = "gh-dot";
+  document.getElementById("gh-info").textContent = `${GH.owner}/${GH.repo} · data.json`;
+  if (lastLoaded) {
+    const mins = Math.round((Date.now() - lastLoaded) / 60000);
+    document.getElementById("gh-time").textContent = mins < 1 ? "gerade geladen" : `vor ${mins} Min. geladen`;
+  }
+}
+
+// Update time display every minute
+setInterval(() => { if (lastLoaded) updateGHBar(); }, 60000);
+
+// ── TOAST ─────────────────────────────────────────────────────────────────────
+let toastTimer;
+function toast(msg, isError = false) {
+  const el = document.getElementById("toast");
+  el.textContent = msg;
+  el.className = "show" + (isError ? " error" : "");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.className = ""; }, 3000);
+}
+
+// ── RENDER ────────────────────────────────────────────────────────────────────
+const esc = s => s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+
+function render() { renderSummary(); renderTable(); renderLegend(); renderRPList(); }
+
+function renderSummary() {
+  let full=0, partial=0, none=0;
+  for (const sys of data.systems) {
+    const {f,a} = sysOverall(sys);
+    if (f) full++; else if (a) partial++; else none++;
+  }
+  document.getElementById("summary").innerHTML = `
+    <div class="card"><div class="card-label">Vollständig abgedeckt</div><div class="card-value c-green">${full}</div></div>
+    <div class="card"><div class="card-label">Teilweise abgedeckt</div><div class="card-value c-yellow">${partial}</div></div>
+    <div class="card"><div class="card-label">Keine Zuweisung</div><div class="card-value c-red">${none}</div></div>
+    <div class="card"><div class="card-label">Systeme gesamt</div><div class="card-value c-gray">${data.systems.length}</div></div>
+  `;
+}
+
+function renderTable() {
+  let html = `<thead><tr>
+    <th class="sys-col">System / Thema</th>
+    ${data.members.map((m,i) => `
+      <th class="mem-col"><div class="mem-hd">
+        <span class="mem-hd-name" title="${esc(m)}">${esc(m)}</span>
+        ${isEditing ? `<button class="btn-ghost" onclick="removeMember(${i})">×</button>` : ""}
+      </div></th>`).join("")}
+    <th class="cov-col">Abdeckung</th>
+  </tr></thead><tbody>`;
+
+  for (let si = 0; si < data.systems.length; si++) {
+    const sys = data.systems[si];
+    html += `<tr>
+      <td class="sys-name" title="${esc(sys)}">
+        ${esc(sys)}
+        ${isEditing ? `<button class="btn-ghost" onclick="removeSystem(${si})" style="position:absolute;right:4px;top:50%;transform:translateY(-50%)">×</button>` : ""}
+      </td>
+      ${data.members.map((m,mi) => {
+        const roles = getRoles(sys,m);
+        const inner = roles.length ? roles.map(tagHTML).join("") : `<span class="cell-dash">—</span>`;
+        const cls   = isEditing ? "cell-inner editable" : "cell-inner";
+        const clk   = isEditing ? `onclick="openPopup(event,${si},${mi})"` : "";
+        return `<td><div class="${cls}" ${clk}>${inner}</div></td>`;
+      }).join("")}
+      <td class="cov-td"><div class="cov-list">
+        ${data.rolePairs.map(rp => {
+          const {hasM,hasD} = rpStatus(sys,rp);
+          const dc  = (hasM&&hasD)?"dot-green":hasM?"dot-yellow":"dot-red";
+          const txt = (hasM&&hasD)?"vollständig":hasM?"kein Vertreter":hasD?"kein "+rp.mainAbbr:"nicht besetzt";
+          return `<div class="cov-row"><span class="dot ${dc}"></span><span class="cov-label">${esc(rp.mainAbbr)}: ${txt}</span></div>`;
+        }).join("")}
+      </div></td>
+    </tr>`;
+  }
+  html += `</tbody>`;
+  document.getElementById("matrix-table").innerHTML = html;
+}
+
+function renderLegend() {
+  document.getElementById("legend").innerHTML = data.rolePairs.flatMap(rp => {
+    const pal = p(rp.palette);
+    return [
+      `<div class="legend-item"><span class="role-tag" style="background:${pal.m.bg};color:${pal.m.fg}">${esc(rp.mainAbbr)}</span>${esc(rp.mainLabel)}</div>`,
+      `<div class="legend-item"><span class="role-tag" style="background:${pal.d.bg};color:${pal.d.fg}">${esc(rp.depAbbr)}</span>${esc(rp.depLabel)}</div>`
+    ];
+  }).join("");
+}
+
+function renderRPList() {
+  document.getElementById("rp-list").innerHTML = data.rolePairs.map((rp,i) => {
+    const pal = p(rp.palette);
+    return `<div class="rp-row">
+      <div class="rp-badges">
+        <span class="role-tag" style="background:${pal.m.bg};color:${pal.m.fg}">${esc(rp.mainAbbr)}</span>
+        <span class="role-tag" style="background:${pal.d.bg};color:${pal.d.fg}">${esc(rp.depAbbr)}</span>
+      </div>
+      <span class="rp-name">${esc(rp.mainLabel)} / ${esc(rp.depLabel)}</span>
+      <button class="btn-ghost" onclick="removeRolePair(${i})">×</button>
+    </div>`;
+  }).join("");
+}
+
+// ── DATA HELPERS ──────────────────────────────────────────────────────────────
+function getRoles(sys, mem) { return (data.assignments[sys]||{})[mem] || []; }
+function tagHTML(abbr) {
+  for (const rp of data.rolePairs) {
+    const pal = p(rp.palette);
+    if (abbr === rp.mainAbbr) return `<span class="role-tag" style="background:${pal.m.bg};color:${pal.m.fg}">${esc(abbr)}</span>`;
+    if (abbr === rp.depAbbr)  return `<span class="role-tag" style="background:${pal.d.bg};color:${pal.d.fg}">${esc(abbr)}</span>`;
+  }
+  return `<span class="role-tag" style="background:#e2e8f0;color:#475569">${esc(abbr)}</span>`;
+}
+function rpStatus(sys, rp) {
+  let hasM=false, hasD=false;
+  for (const m of data.members) {
+    const r = getRoles(sys,m);
+    if (r.includes(rp.mainAbbr)) hasM=true;
+    if (r.includes(rp.depAbbr))  hasD=true;
+  }
+  return {hasM,hasD};
+}
+function sysOverall(sys) {
+  let f=true, a=false;
+  for (const rp of data.rolePairs) {
+    const {hasM,hasD} = rpStatus(sys,rp);
+    if (!hasM||!hasD) f=false;
+    if (hasM) a=true;
+  }
+  return {f,a};
+}
+
+// ── EDIT MODE ─────────────────────────────────────────────────────────────────
+function enterEdit() {
+  snapshot  = JSON.parse(JSON.stringify(data));
+  isEditing = true;
+  document.getElementById("view-controls").style.display = "none";
+  document.getElementById("edit-controls").style.display = "flex";
+  render();
+}
+function cancelEdit() {
+  data = snapshot; isEditing = false;
+  closePopupDirect();
+  document.getElementById("view-controls").style.display = "flex";
+  document.getElementById("edit-controls").style.display = "none";
+  render();
+}
+async function saveMatrix() {
+  const btn = document.getElementById("save-btn");
+  btn.disabled = true;
+  btn.textContent = "Wird gespeichert…";
+  try {
+    await pushToGitHub(data);
+    isEditing = false;
+    closePopupDirect();
+    document.getElementById("view-controls").style.display = "flex";
+    document.getElementById("edit-controls").style.display = "none";
+    lastLoaded = new Date();
+    updateGHBar();
+    render();
+    toast("✓ Auf GitHub gespeichert");
+  } catch(err) {
+    if (err.message === "CONFLICT") {
+      toast("⚠ Jemand anderes hat zwischenzeitlich gespeichert. Bitte neu laden.", true);
+    } else {
+      toast("Fehler beim Speichern: " + err.message, true);
+    }
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "💾 Speichern & auf GitHub sichern";
+  }
+}
+
+// ── POPUP ─────────────────────────────────────────────────────────────────────
+function openPopup(event, si, mi) {
+  event.stopPropagation();
+  currentSi = si; currentMi = mi;
+  const sys = data.systems[si], mem = data.members[mi];
+  const roles = getRoles(sys, mem);
+  document.getElementById("popup-title").textContent = `${mem}  →  ${sys.length > 22 ? sys.slice(0,22)+"…" : sys}`;
+
+  let bodyHtml = "";
+  for (const rp of data.rolePairs) {
+    const pal = p(rp.palette);
+    bodyHtml += `<div class="popup-section-label">${esc(rp.mainLabel)}</div>`;
+    [{abbr:rp.mainAbbr,label:rp.mainLabel,bg:pal.m.bg,fg:pal.m.fg},{abbr:rp.depAbbr,label:rp.depLabel,bg:pal.d.bg,fg:pal.d.fg}].forEach(({abbr,label,bg,fg}) => {
+      const checked = roles.includes(abbr) ? "checked" : "";
+      bodyHtml += `<div class="rtoggle ${checked}" id="rt-${abbr.replace(/[^a-z0-9]/gi,'_')}" onclick="toggleRoleUI('${abbr.replace(/'/g,"\\'")}')">
+        <span class="rtoggle-badge" style="background:${bg};color:${fg}">${esc(abbr)}</span>
+        <span class="rtoggle-lbl">${esc(label)}</span>
+        <span class="rtoggle-chk">✓</span>
+      </div>`;
+    });
+  }
+  document.getElementById("popup-body").innerHTML = bodyHtml;
+  document.getElementById("popup-overlay").classList.add("open");
+
+  const popup = document.getElementById("popup");
+  const rect  = event.currentTarget.getBoundingClientRect();
+  let top = rect.bottom + 6, left = rect.left;
+  if (left + 215 > window.innerWidth)  left = window.innerWidth - 220;
+  if (top  + 240 > window.innerHeight) top  = rect.top - 245;
+  popup.style.top = top + "px"; popup.style.left = left + "px";
+}
+
+function toggleRoleUI(abbr) {
+  if (currentSi < 0 || currentMi < 0) return;
+  const sys = data.systems[currentSi], mem = data.members[currentMi];
+  if (!data.assignments[sys]) data.assignments[sys] = {};
+  if (!data.assignments[sys][mem]) data.assignments[sys][mem] = [];
+  const arr = data.assignments[sys][mem];
+  const idx = arr.indexOf(abbr);
+  if (idx === -1) arr.push(abbr); else arr.splice(idx,1);
+  const el = document.getElementById("rt-" + abbr.replace(/[^a-z0-9]/gi,'_'));
+  if (el) el.classList.toggle("checked");
+  renderTable(); renderSummary();
+  document.getElementById("popup-overlay").classList.add("open");
+}
+
+function closePopupDirect() {
+  document.getElementById("popup-overlay").classList.remove("open");
+  currentSi = -1; currentMi = -1;
+}
+function closePopup(event) {
+  if (event && document.getElementById("popup").contains(event.target)) return;
+  closePopupDirect();
+}
+
+// ── ADD / REMOVE ──────────────────────────────────────────────────────────────
+function addMember() {
+  const name = document.getElementById("inp-member").value.trim();
+  if (!name) return;
+  if (data.members.includes(name)) { toast("Existiert bereits", true); return; }
+  data.members.push(name);
+  for (const sys of data.systems) {
+    if (!data.assignments[sys]) data.assignments[sys] = {};
+    data.assignments[sys][name] = [];
+  }
+  closeModals(); render();
+}
+function removeMember(idx) {
+  const m = data.members[idx];
+  if (!confirm(`"${m}" entfernen?`)) return;
+  data.members.splice(idx,1);
+  for (const sys of data.systems) { if (data.assignments[sys]) delete data.assignments[sys][m]; }
+  render();
+}
+function addSystem() {
+  const name = document.getElementById("inp-system").value.trim();
+  if (!name) return;
+  if (data.systems.includes(name)) { toast("Existiert bereits", true); return; }
+  data.systems.push(name);
+  data.assignments[name] = {};
+  for (const m of data.members) data.assignments[name][m] = [];
+  closeModals(); render();
+}
+function removeSystem(idx) {
+  const sys = data.systems[idx];
+  if (!confirm(`"${sys}" entfernen?`)) return;
+  data.systems.splice(idx,1);
+  delete data.assignments[sys];
+  render();
+}
+function addRolePair() {
+  const mainAbbr  = document.getElementById("rp-main-abbr").value.trim();
+  const mainLabel = document.getElementById("rp-main-label").value.trim();
+  const depAbbr   = document.getElementById("rp-dep-abbr").value.trim();
+  const depLabel  = document.getElementById("rp-dep-label").value.trim();
+  const palette   = document.getElementById("rp-color").value;
+  if (!mainAbbr||!mainLabel||!depAbbr||!depLabel) { toast("Bitte alle Felder ausfüllen", true); return; }
+  data.rolePairs.push({mainAbbr,mainLabel,depAbbr,depLabel,palette});
+  closeModals(); render();
+}
+function removeRolePair(idx) {
+  const rp = data.rolePairs[idx];
+  if (!confirm(`Rollenpaar "${rp.mainAbbr} / ${rp.depAbbr}" löschen?`)) return;
+  for (const sys of data.systems)
+    for (const m of data.members)
+      if (data.assignments[sys]?.[m])
+        data.assignments[sys][m] = data.assignments[sys][m].filter(a => a!==rp.mainAbbr && a!==rp.depAbbr);
+  data.rolePairs.splice(idx,1);
+  render();
+}
+
+// ── MODALS & PANEL ────────────────────────────────────────────────────────────
+function showModal(id) {
+  closePopupDirect();
+  document.getElementById(id).classList.add("open");
+  const inp = document.querySelector(`#${id} input`);
+  if (inp) { inp.value = ""; setTimeout(() => inp.focus(), 80); }
+}
+function closeModals() {
+  document.querySelectorAll(".modal-overlay").forEach(m => { if (m.id !== "modal-setup") m.classList.remove("open"); });
+}
+function showSettings() {
+  document.getElementById("cfg-owner").value = GH.owner;
+  document.getElementById("cfg-repo").value  = GH.repo;
+  document.getElementById("cfg-token").value = GH.token;
+  document.getElementById("modal-setup").classList.add("open");
+}
+function toggleRolesPanel() {
+  document.getElementById("roles-panel").classList.toggle("open");
+  renderRPList();
+}
+function togglePw(id, btn) {
+  const inp = document.getElementById(id);
+  if (inp.type === "password") { inp.type="text"; btn.textContent="Verbergen"; }
+  else { inp.type="password"; btn.textContent="Anzeigen"; }
+}
+
+// ── KEYBOARD ──────────────────────────────────────────────────────────────────
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape") { cancelEdit(); closeModals(); closePopupDirect(); }
+  if (e.key === "Enter") {
+    if (document.getElementById("modal-member").classList.contains("open")) addMember();
+    if (document.getElementById("modal-system").classList.contains("open")) addSystem();
+    if (document.getElementById("modal-role").classList.contains("open"))   addRolePair();
+    if (document.getElementById("modal-setup").classList.contains("open"))  connect();
+  }
+});
+
+// ── START ─────────────────────────────────────────────────────────────────────
+init();
+</script>
+</body>
+</html>
